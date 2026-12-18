@@ -140,6 +140,17 @@ public class QuaConverterTests
         Assert.Equal(expectedCount, map.TimingPointsSection.TimingPoints.Count);
     }
 
+    [Fact]
+    public void Convert_NegativeScrollVelocity_ExposesWarning()
+    {
+        var qua = TestHelpers.CreateQua();
+        qua.SliderVelocities[0].Multiplier = -2;
+
+        var map = QuaConverter.Convert(qua, TestHelpers.CreateOptions());
+
+        Assert.Contains("Negative scroll velocity", Assert.Single(map.TimingPointsSection.Warnings));
+    }
+
     [Theory]
     [InlineData("soft", "Soft")]
     [InlineData("normal", "Normal")]
