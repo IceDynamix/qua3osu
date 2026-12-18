@@ -10,6 +10,7 @@ namespace qua3osu.Osu.BeatmapSections
         private const double FloatTolerance = 0.000001;
 
         public List<TimingPoint> TimingPoints;
+        public readonly List<string> Warnings = new();
 
         public TimingPointsSection(Qua qua, ScrollVelocityMode scrollVelocityMode = ScrollVelocityMode.Compensated)
         {
@@ -29,9 +30,41 @@ namespace qua3osu.Osu.BeatmapSections
                 qua.DenormalizeSVs();
             }
 
+            AddScrollVelocityWarnings(qua, scrollVelocityMode);
+
             TimingPoints = scrollVelocityMode == ScrollVelocityMode.Clamped
                 ? BuildClampedTimingPoints(qua)
                 : BuildTimingPoints(qua);
+        }
+
+        // Runs after denormalization, so normalized maps are checked in denormalized form.
+        // One warning per kind per map, reporting the earliest occurrence.
+        private void AddScrollVelocityWarnings(Qua qua, ScrollVelocityMode scrollVelocityMode)
+        {
+            var scrollVelocities = qua.SliderVelocities.OrderBy(sv => sv.StartTime).ToList();
+
+            var negative = scrollVelocities.FirstOrDefault(sv => sv.Multiplier < 0);
+            if (negative != null)
+            {
+                var consequence = scrollVelocityMode == ScrollVelocityMode.Clamped
+                    ? "clamped to the minimum scroll velocity"
+                    : "converted to a near-frozen scroll velocity";
+                Warnings.Add(
+                    $"Negative scroll velocity ({negative.Multiplier}x at {negative.StartTime}ms) " +
+                    $"cannot be represented in osu!; it will be {consequence}");
+            }
+
+            // In bpm mode a 0x scroll velocity is compensated into a near-frozen scroll correctly.
+            if (scrollVelocityMode == ScrollVelocityMode.Clamped)
+            {
+                var zero = scrollVelocities.FirstOrDefault(sv => sv.Multiplier == 0);
+                if (zero != null)
+                {
+                    Warnings.Add(
+                        $"Zero scroll velocity at {zero.StartTime}ms cannot be represented in osu!; " +
+                        "it will be clamped to the minimum scroll velocity");
+                }
+            }
         }
 
         protected override string SectionTitle => "TimingPoints";

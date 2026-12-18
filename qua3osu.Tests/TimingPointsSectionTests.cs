@@ -35,7 +35,10 @@ public class TimingPointsSectionTests
         });
 
     private static List<TimingPoint> Build(Qua qua, ScrollVelocityMode mode = ScrollVelocityMode.Compensated) =>
-        new TimingPointsSection(qua, mode).TimingPoints;
+        BuildSection(qua, mode).TimingPoints;
+
+    private static TimingPointsSection BuildSection(Qua qua, ScrollVelocityMode mode = ScrollVelocityMode.Compensated) =>
+        new TimingPointsSection(qua, mode);
 
     private static List<TimingPoint> Uninherited(List<TimingPoint> points) =>
         points.Where(point => point.Uninherited == 1).ToList();
@@ -628,5 +631,57 @@ public class TimingPointsSectionTests
 
         Assert.Equal(new double[] { 500, 1000 }, points.Select(point => point.BeatLength).ToList());
         Assert.All(points, point => Assert.Equal(1, point.Uninherited));
+    }
+
+    [Theory]
+    [InlineData(ScrollVelocityMode.NoScrollVelocity, 0)]
+    [InlineData(ScrollVelocityMode.Clamped, 1)]
+    [InlineData(ScrollVelocityMode.Compensated, 1)]
+    public void NegativeScrollVelocity_WarnsOnceExceptInNsvMode(ScrollVelocityMode mode, int expectedCount)
+    {
+        var qua = CreateQua();
+        AddTimingPoint(qua, 1000, 120);
+        AddScrollVelocity(qua, 2000, -5);
+        AddScrollVelocity(qua, 3000, -2);
+        AddHitObject(qua, 1000, 9000);
+
+        var section = BuildSection(qua, mode);
+
+        Assert.Equal(expectedCount, section.Warnings.Count);
+        if (expectedCount == 1)
+            Assert.Contains("Negative scroll velocity", Assert.Single(section.Warnings));
+    }
+
+    [Theory]
+    [InlineData(ScrollVelocityMode.NoScrollVelocity, 0)]
+    [InlineData(ScrollVelocityMode.Clamped, 1)]
+    [InlineData(ScrollVelocityMode.Compensated, 0)]
+    public void ZeroScrollVelocity_WarnsOnlyInSvMode(ScrollVelocityMode mode, int expectedCount)
+    {
+        var qua = CreateQua();
+        AddTimingPoint(qua, 1000, 120);
+        AddScrollVelocity(qua, 2000, 0);
+        AddHitObject(qua, 1000, 9000);
+
+        var section = BuildSection(qua, mode);
+
+        Assert.Equal(expectedCount, section.Warnings.Count);
+        if (expectedCount == 1)
+            Assert.Contains("Zero scroll velocity", Assert.Single(section.Warnings));
+    }
+
+    [Fact]
+    public void NormalizedNegativeScrollVelocity_WarnsAfterDenormalization()
+    {
+        var qua = CreateQua();
+        qua.BPMDoesNotAffectScrollVelocity = true;
+        qua.InitialScrollVelocity = 1;
+        AddTimingPoint(qua, 1000, 120);
+        AddScrollVelocity(qua, 2000, -5);
+        AddHitObject(qua, 1000, 9000);
+
+        var section = BuildSection(qua, ScrollVelocityMode.Compensated);
+
+        Assert.Contains("Negative scroll velocity", Assert.Single(section.Warnings));
     }
 }

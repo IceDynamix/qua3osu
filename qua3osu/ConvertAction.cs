@@ -1,5 +1,6 @@
 ﻿using System.CommandLine;
 using System.IO.Compression;
+using qua3osu.Osu;
 using Quaver.API.Maps;
 
 namespace qua3osu;
@@ -122,6 +123,7 @@ public class ConvertAction
                         Print("Parsed qua", 3);
 
                         var map = QuaConverter.Convert(qua, options);
+                        PrintWarnings(map, mapsetPath);
                         Print("Converted qua to osu! map object", 3);
 
                         File.WriteAllText(osuPath, map.ToString());
@@ -167,6 +169,7 @@ public class ConvertAction
         Print("Parsed qua", 3);
 
         var map = QuaConverter.Convert(qua, options);
+        PrintWarnings(map, filePath);
         Print("Converted qua to osu! map object", 3);
 
         File.WriteAllText(osuPath, map.ToString());
@@ -186,6 +189,12 @@ public class ConvertAction
         var extension = Path.GetExtension(path);
         return extension.Equals(".qp", StringComparison.OrdinalIgnoreCase) ||
                extension.Equals(".qua", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void PrintWarnings(OsuBeatmap map, string path)
+    {
+        foreach (var warning in map.TimingPointsSection.Warnings)
+            Console.Error.WriteLine($"Warning in {path}: {warning}");
     }
 
     private void Print(string message, int minVerbosity = 1)

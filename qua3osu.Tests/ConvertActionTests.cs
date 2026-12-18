@@ -254,6 +254,39 @@ public class ConvertActionTests
     }
 
     [Fact]
+    public void ConvertsQuaWithNegativeScrollVelocity_WarnsOnStderr()
+    {
+        var directory = TestHelpers.CreateTempDirectory();
+        try
+        {
+            var qua = TestHelpers.CreateQua();
+            qua.SliderVelocities[0].Multiplier = -5;
+            var quaPath = Path.Combine(directory, "map.qua");
+            qua.Save(quaPath);
+
+            var originalError = Console.Error;
+            using var errorWriter = new StringWriter();
+            int exitCode;
+            try
+            {
+                Console.SetError(errorWriter);
+                exitCode = Run(quaPath, "-v", "0");
+            }
+            finally
+            {
+                Console.SetError(originalError);
+            }
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains("Negative scroll velocity", errorWriter.ToString());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void ConvertsValidFilesAndReturnsFailureForInvalidFile()
     {
         var directory = TestHelpers.CreateTempDirectory();
