@@ -55,7 +55,8 @@ internal static class TestHelpers
         Volume: 20,
         Creator: null,
         SampleSet: "soft",
-        AudioOffset: -23);
+        AudioOffset: -23,
+        ScrollVelocity: ScrollVelocityMode.Compensated);
 
     public static string CreateTempDirectory()
     {

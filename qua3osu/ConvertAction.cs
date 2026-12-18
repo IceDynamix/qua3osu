@@ -34,7 +34,13 @@ public class ConvertAction
             result.GetValue(_command.Volume),
             result.GetValue(_command.Creator),
             result.GetValue(_command.SampleSet) ?? "soft",
-            result.GetValue(_command.Offset));
+            result.GetValue(_command.Offset),
+            (result.GetValue(_command.ScrollVelocity) ?? "bpm") switch
+            {
+                "nsv" => ScrollVelocityMode.NoScrollVelocity,
+                "sv" => ScrollVelocityMode.Clamped,
+                _ => ScrollVelocityMode.Compensated,
+            });
         var output = result.GetValue(_command.Output);
 
         var listOfFiles = new List<string>();

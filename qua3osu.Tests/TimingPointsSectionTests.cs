@@ -22,7 +22,7 @@ public class TimingPointsSectionTests
         Qua qua, float time, float bpm, TimeSignature signature = TimeSignature.Quadruple) =>
         qua.TimingPoints.Add(new TimingPointInfo { StartTime = time, Bpm = bpm, Signature = signature });
 
-    private static void AddSliderVelocity(Qua qua, float time, float multiplier) =>
+    private static void AddScrollVelocity(Qua qua, float time, float multiplier) =>
         qua.SliderVelocities.Add(new SliderVelocityInfo { StartTime = time, Multiplier = multiplier });
 
     private static void AddHitObject(Qua qua, int startTime, int endTime) =>
@@ -34,7 +34,8 @@ public class TimingPointsSectionTests
             Type = HitObjectType.Normal,
         });
 
-    private static List<TimingPoint> Build(Qua qua) => new TimingPointsSection(qua).TimingPoints;
+    private static List<TimingPoint> Build(Qua qua, ScrollVelocityMode mode = ScrollVelocityMode.Compensated) =>
+        new TimingPointsSection(qua, mode).TimingPoints;
 
     private static List<TimingPoint> Uninherited(List<TimingPoint> points) =>
         points.Where(point => point.Uninherited == 1).ToList();
@@ -46,42 +47,42 @@ public class TimingPointsSectionTests
     // every uninherited line also yields an effect point with speed 1x (so SV
     // resets at timing points), unless an inherited line at the same time
     // overrides it. Multiplier is proportional to BPM * SV.
-    private static (double Bpm, double SliderVelocity) EffectiveTiming(List<TimingPoint> points, float time)
+    private static (double Bpm, double ScrollVelocity) EffectiveTiming(List<TimingPoint> points, float time)
     {
         var bpm = 0d;
-        var sliderVelocity = 1d;
+        var scrollVelocity = 1d;
         foreach (var point in points.Where(p => p.Time <= time))
         {
             if (point.Uninherited == 1)
             {
                 bpm = 60000 / point.BeatLength;
-                sliderVelocity = 1;
+                scrollVelocity = 1;
             }
             else
             {
-                sliderVelocity = -100 / point.BeatLength;
+                scrollVelocity = -100 / point.BeatLength;
             }
         }
 
-        return (bpm, sliderVelocity);
+        return (bpm, scrollVelocity);
     }
 
-    private static Qua CreateHighSliderVelocityQua()
+    private static Qua CreateHighScrollVelocityQua()
     {
         // 120 BPM in 4/4: measures start at 1000, 3000, 5000, ...
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 2000, 20);
+        AddScrollVelocity(qua, 2000, 20);
         AddHitObject(qua, 1000, 9000);
         return qua;
     }
 
     [Fact]
-    public void InRangeSliderVelocity_ProducesNoCompensationPoint()
+    public void InRangeScrollVelocity_ProducesNoCompensationPoint()
     {
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 2000, 2);
+        AddScrollVelocity(qua, 2000, 2);
         AddHitObject(qua, 1000, 9000);
 
         var points = Build(qua);
@@ -93,15 +94,15 @@ public class TimingPointsSectionTests
         Assert.Equal(-50, points[1].BeatLength);
         Assert.Equal(0, points[1].Uninherited);
 
-        var (bpm, sliderVelocity) = EffectiveTiming(points, 2500);
+        var (bpm, scrollVelocity) = EffectiveTiming(points, 2500);
         Assert.Equal(120, bpm);
-        Assert.Equal(2, sliderVelocity);
+        Assert.Equal(2, scrollVelocity);
     }
 
     [Fact]
-    public void HighSliderVelocity_CompensatesBpmAndClampsInheritedMultiplier()
+    public void HighScrollVelocity_CompensatesBpmAndClampsInheritedMultiplier()
     {
-        var points = Build(CreateHighSliderVelocityQua());
+        var points = Build(CreateHighScrollVelocityQua());
 
         // 20x is clamped to 10x, so the BPM doubles to keep BPM * SV unchanged.
         var compensation = PointAt(points, 2000, uninherited: true);
@@ -112,16 +113,16 @@ public class TimingPointsSectionTests
         var sv = PointAt(points, 2000, uninherited: false);
         Assert.Equal(-10, sv.BeatLength);
 
-        var (bpm, sliderVelocity) = EffectiveTiming(points, 2500);
+        var (bpm, scrollVelocity) = EffectiveTiming(points, 2500);
         Assert.Equal(240, bpm);
-        Assert.Equal(10, sliderVelocity);
-        Assert.Equal(2400, bpm * sliderVelocity);
+        Assert.Equal(10, scrollVelocity);
+        Assert.Equal(2400, bpm * scrollVelocity);
     }
 
     [Fact]
-    public void HighSliderVelocity_RetainsBarlinesAtMeasureStarts()
+    public void HighScrollVelocity_RetainsBarlinesAtMeasureStarts()
     {
-        var points = Build(CreateHighSliderVelocityQua());
+        var points = Build(CreateHighScrollVelocityQua());
 
         Assert.Equal(
             new float[] { 1000, 2000, 3000, 5000, 7000, 9000 },
@@ -141,11 +142,11 @@ public class TimingPointsSectionTests
     }
 
     [Fact]
-    public void LowSliderVelocity_CompensatesBpmDownwards()
+    public void LowScrollVelocity_CompensatesBpmDownwards()
     {
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 2000, 0.001f);
+        AddScrollVelocity(qua, 2000, 0.001f);
         AddHitObject(qua, 1000, 9000);
 
         var points = Build(qua);
@@ -158,10 +159,10 @@ public class TimingPointsSectionTests
 
         Assert.Equal(-10000, PointAt(points, 2000, uninherited: false).BeatLength, 0);
 
-        var (bpm, sliderVelocity) = EffectiveTiming(points, 2500);
+        var (bpm, scrollVelocity) = EffectiveTiming(points, 2500);
         Assert.Equal(12, bpm, 0);
-        Assert.Equal(0.01, sliderVelocity, 2);
-        Assert.Equal(0.12, bpm * sliderVelocity, 2);
+        Assert.Equal(0.01, scrollVelocity, 2);
+        Assert.Equal(0.12, bpm * scrollVelocity, 2);
     }
 
     [Theory]
@@ -171,7 +172,7 @@ public class TimingPointsSectionTests
     {
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 2000, multiplier);
+        AddScrollVelocity(qua, 2000, multiplier);
         AddHitObject(qua, 1000, 9000);
 
         var points = Build(qua);
@@ -179,9 +180,9 @@ public class TimingPointsSectionTests
         Assert.Equal(2, points.Count);
         Assert.Single(Uninherited(points));
 
-        var (bpm, sliderVelocity) = EffectiveTiming(points, 2500);
+        var (bpm, scrollVelocity) = EffectiveTiming(points, 2500);
         Assert.Equal(120, bpm);
-        Assert.Equal(multiplier, sliderVelocity, 2);
+        Assert.Equal(multiplier, scrollVelocity, 2);
     }
 
     [Fact]
@@ -189,8 +190,8 @@ public class TimingPointsSectionTests
     {
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 2000, 20);
-        AddSliderVelocity(qua, 4000, 2);
+        AddScrollVelocity(qua, 2000, 20);
+        AddScrollVelocity(qua, 4000, 2);
         AddHitObject(qua, 1000, 9000);
 
         var points = Build(qua);
@@ -201,9 +202,9 @@ public class TimingPointsSectionTests
         Assert.Equal(TimingPoint.OmitFirstBarline, compensation.BitFlag);
         Assert.Equal(-50, PointAt(points, 4000, uninherited: false).BeatLength);
 
-        var (bpm, sliderVelocity) = EffectiveTiming(points, 4500);
+        var (bpm, scrollVelocity) = EffectiveTiming(points, 4500);
         Assert.Equal(120, bpm);
-        Assert.Equal(2, sliderVelocity);
+        Assert.Equal(2, scrollVelocity);
 
         // The next measure start restores the source time signature and
         // is the last resynchronized point.
@@ -215,11 +216,11 @@ public class TimingPointsSectionTests
     }
 
     [Fact]
-    public void ExtremeSliderVelocityAtMeasureStart_DoesNotOmitFirstBarline()
+    public void ExtremeScrollVelocityAtMeasureStart_DoesNotOmitFirstBarline()
     {
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 3000, 20);
+        AddScrollVelocity(qua, 3000, 20);
         AddHitObject(qua, 1000, 9000);
 
         var points = Build(qua);
@@ -229,20 +230,20 @@ public class TimingPointsSectionTests
         Assert.Equal(1000, compensation.Meter);
         Assert.Equal(0, compensation.BitFlag);
 
-        var (bpm, sliderVelocity) = EffectiveTiming(points, 3500);
+        var (bpm, scrollVelocity) = EffectiveTiming(points, 3500);
         Assert.Equal(240, bpm);
-        Assert.Equal(10, sliderVelocity);
+        Assert.Equal(10, scrollVelocity);
     }
 
     [Fact]
-    public void BpmChange_DenormalizedSliderVelocityResetsAtTimingPoint()
+    public void BpmChange_DenormalizedScrollVelocityResetsAtTimingPoint()
     {
         // In denormalized (BPM-affects-SV) maps, timing points reset the SV
         // multiplier; see Qua.NormalizeSVs in Quaver.API. The 20x SV from the
         // 120 BPM section therefore does not carry into the 60 BPM section.
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 2000, 20);
+        AddScrollVelocity(qua, 2000, 20);
         AddTimingPoint(qua, 4000, 60);
         AddHitObject(qua, 1000, 12000);
 
@@ -265,7 +266,7 @@ public class TimingPointsSectionTests
     }
 
     [Fact]
-    public void NormalizedSliderVelocity_PersistsAcrossBpmChange()
+    public void NormalizedScrollVelocity_PersistsAcrossBpmChange()
     {
         // BPMDoesNotAffectScrollVelocity maps have absolute SVs: DenormalizeSVs
         // re-asserts the SV at the timing point (here as 4x under 60 BPM), so
@@ -274,7 +275,7 @@ public class TimingPointsSectionTests
         qua.BPMDoesNotAffectScrollVelocity = true;
         qua.InitialScrollVelocity = 1;
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 2000, 2);
+        AddScrollVelocity(qua, 2000, 2);
         AddTimingPoint(qua, 5000, 60);
         AddHitObject(qua, 1000, 9000);
 
@@ -296,7 +297,7 @@ public class TimingPointsSectionTests
     }
 
     [Fact]
-    public void NormalizedExtremeSliderVelocity_CompensationReappliedAtBpmChange()
+    public void NormalizedExtremeScrollVelocity_CompensationReappliedAtBpmChange()
     {
         // The normalized 20x SV is re-asserted at the 60 BPM timing point as
         // 40x, so compensation is re-applied against the new BPM.
@@ -304,7 +305,7 @@ public class TimingPointsSectionTests
         qua.BPMDoesNotAffectScrollVelocity = true;
         qua.InitialScrollVelocity = 1;
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 2000, 20);
+        AddScrollVelocity(qua, 2000, 20);
         AddTimingPoint(qua, 5000, 60);
         AddHitObject(qua, 1000, 9000);
 
@@ -335,11 +336,11 @@ public class TimingPointsSectionTests
     [Theory]
     [InlineData(0f)]
     [InlineData(-5f)]
-    public void NonPositiveSliderVelocity_UsesNearZeroBpmAndMinimumMultiplier(float multiplier)
+    public void NonPositiveScrollVelocity_UsesNearZeroBpmAndMinimumMultiplier(float multiplier)
     {
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 2000, multiplier);
+        AddScrollVelocity(qua, 2000, multiplier);
         AddHitObject(qua, 1000, 2500);
 
         var points = Build(qua);
@@ -357,7 +358,7 @@ public class TimingPointsSectionTests
     {
         var qua = CreateQua();
         AddTimingPoint(qua, 100.5f, 120);
-        AddSliderVelocity(qua, 500.25f, 20);
+        AddScrollVelocity(qua, 500.25f, 20);
         AddHitObject(qua, 100, 500);
 
         var points = Build(qua);
@@ -376,7 +377,7 @@ public class TimingPointsSectionTests
         // 120 BPM in 3/4: measures are 1500ms, starting at 1000.
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120, TimeSignature.Triple);
-        AddSliderVelocity(qua, 2000, 20);
+        AddScrollVelocity(qua, 2000, 20);
         AddHitObject(qua, 1000, 9000);
 
         var points = Build(qua);
@@ -393,7 +394,7 @@ public class TimingPointsSectionTests
         // 127 BPM in 4/4: measures are ~1889.76ms, starting at 1000.
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 127);
-        AddSliderVelocity(qua, 2000, 20);
+        AddScrollVelocity(qua, 2000, 20);
         AddHitObject(qua, 1000, 10000);
 
         var points = Build(qua);
@@ -421,11 +422,11 @@ public class TimingPointsSectionTests
     }
 
     [Fact]
-    public void SliderVelocityBeforeFirstTimingPoint_CompensatedUsingFirstBpm()
+    public void ScrollVelocityBeforeFirstTimingPoint_CompensatedUsingFirstBpm()
     {
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 500, 20);
+        AddScrollVelocity(qua, 500, 20);
         AddHitObject(qua, 1000, 9000);
 
         var points = Build(qua);
@@ -435,9 +436,9 @@ public class TimingPointsSectionTests
         Assert.Equal(TimingPoint.OmitFirstBarline, compensation.BitFlag);
         Assert.Equal(-10, PointAt(points, 500, uninherited: false).BeatLength);
 
-        var (bpm, sliderVelocity) = EffectiveTiming(points, 750);
+        var (bpm, scrollVelocity) = EffectiveTiming(points, 750);
         Assert.Equal(240, bpm);
-        Assert.Equal(10, sliderVelocity);
+        Assert.Equal(10, scrollVelocity);
 
         // The SV started before the timing point, so it resets there.
         var (bpmAfter, svAfter) = EffectiveTiming(points, 1500);
@@ -446,14 +447,14 @@ public class TimingPointsSectionTests
     }
 
     [Fact]
-    public void TimingPointAndSliderVelocityAtSameTime_CompensationReplacesSourceTimingPoint()
+    public void TimingPointAndScrollVelocityAtSameTime_CompensationReplacesSourceTimingPoint()
     {
         // An SV exactly on a timing point applies under the new BPM. Its
         // compensation point replaces the source timing point, because
         // osu! keeps only the first timing point at a timestamp.
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 1000, 20);
+        AddScrollVelocity(qua, 1000, 20);
         AddHitObject(qua, 1000, 9000);
 
         var points = Build(qua);
@@ -463,17 +464,17 @@ public class TimingPointsSectionTests
         Assert.Equal(1000, compensation.Meter);
         Assert.Equal(0, compensation.BitFlag);
 
-        var (bpm, sliderVelocity) = EffectiveTiming(points, 1000);
+        var (bpm, scrollVelocity) = EffectiveTiming(points, 1000);
         Assert.Equal(240, bpm);
-        Assert.Equal(10, sliderVelocity);
+        Assert.Equal(10, scrollVelocity);
     }
 
     [Fact]
-    public void ExtremeSliderVelocityWithoutHitObjects_EmitsNoBarlineResync()
+    public void ExtremeScrollVelocityWithoutHitObjects_EmitsNoBarlineResync()
     {
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 2000, 20);
+        AddScrollVelocity(qua, 2000, 20);
 
         var points = Build(qua);
 
@@ -485,9 +486,9 @@ public class TimingPointsSectionTests
     public void NoTimingPoints_SliderVelocitiesPassThrough()
     {
         var qua = CreateQua();
-        AddSliderVelocity(qua, 1000, 20);
-        AddSliderVelocity(qua, 2000, 0);
-        AddSliderVelocity(qua, 3000, 2);
+        AddScrollVelocity(qua, 1000, 20);
+        AddScrollVelocity(qua, 2000, 0);
+        AddScrollVelocity(qua, 3000, 2);
 
         var points = Build(qua);
 
@@ -512,8 +513,8 @@ public class TimingPointsSectionTests
         var qua = CreateQua();
         AddTimingPoint(qua, 3000, 60);
         AddTimingPoint(qua, 1000, 120);
-        AddSliderVelocity(qua, 4000, 4);
-        AddSliderVelocity(qua, 2000, 2);
+        AddScrollVelocity(qua, 4000, 4);
+        AddScrollVelocity(qua, 2000, 2);
         AddHitObject(qua, 1000, 9000);
 
         var points = Build(qua);
@@ -521,5 +522,111 @@ public class TimingPointsSectionTests
         for (var i = 1; i < points.Count; i++)
             Assert.True(points[i].Time >= points[i - 1].Time);
         Assert.Equal(new double[] { 500, 1000 }, Uninherited(points).Select(point => point.BeatLength).ToList());
+    }
+
+    [Fact]
+    public void ClampedHighScrollVelocity_PassesThroughWithoutCompensation()
+    {
+        var points = Build(CreateHighScrollVelocityQua(), ScrollVelocityMode.Clamped);
+
+        Assert.Equal(2, points.Count);
+        Assert.Equal(new float[] { 1000 }, Uninherited(points).Select(point => point.Time).ToList());
+        Assert.Equal(-5, points[1].BeatLength);
+
+        // The written 20x is left for osu! to clamp to 10x.
+        var (bpm, scrollVelocity) = EffectiveTiming(points, 2500);
+        Assert.Equal(120, bpm);
+        Assert.Equal(20, scrollVelocity);
+    }
+
+    [Fact]
+    public void ClampedLowScrollVelocity_PassesThroughWithoutCompensation()
+    {
+        var qua = CreateQua();
+        AddTimingPoint(qua, 1000, 120);
+        AddScrollVelocity(qua, 2000, 0.001f);
+        AddHitObject(qua, 1000, 9000);
+
+        var points = Build(qua, ScrollVelocityMode.Clamped);
+
+        Assert.Equal(2, points.Count);
+        Assert.Equal(-100000, points[1].BeatLength, 0);
+    }
+
+    [Fact]
+    public void ClampedZeroScrollVelocity_UsesMinimumBeatLength()
+    {
+        var qua = CreateQua();
+        AddTimingPoint(qua, 1000, 120);
+        AddScrollVelocity(qua, 2000, 0);
+        AddHitObject(qua, 1000, 2500);
+
+        var points = Build(qua, ScrollVelocityMode.Clamped);
+
+        Assert.Equal(2, points.Count);
+        Assert.Equal(-10000, points[1].BeatLength, 0);
+    }
+
+    [Fact]
+    public void NoScrollVelocity_StripsAllSliderVelocities()
+    {
+        var points = Build(CreateHighScrollVelocityQua(), ScrollVelocityMode.NoScrollVelocity);
+
+        var point = Assert.Single(points);
+        Assert.Equal(500, point.BeatLength);
+        Assert.Equal(1, point.Uninherited);
+    }
+
+    [Fact]
+    public void NoScrollVelocity_WithoutTimingPoints_ProducesNoPoints()
+    {
+        var qua = CreateQua();
+        AddScrollVelocity(qua, 1000, 20);
+        AddScrollVelocity(qua, 2000, 2);
+
+        var points = Build(qua, ScrollVelocityMode.NoScrollVelocity);
+
+        Assert.Empty(points);
+    }
+
+    [Fact]
+    public void ClampedNormalizedScrollVelocity_DenormalizesAndPersistsAcrossBpmChange()
+    {
+        var qua = CreateQua();
+        qua.BPMDoesNotAffectScrollVelocity = true;
+        qua.InitialScrollVelocity = 1;
+        AddTimingPoint(qua, 1000, 120);
+        AddScrollVelocity(qua, 2000, 2);
+        AddTimingPoint(qua, 5000, 60);
+        AddHitObject(qua, 1000, 9000);
+
+        var points = Build(qua, ScrollVelocityMode.Clamped);
+
+        Assert.Equal(new double[] { 500, -50, 1000, -25 }, points.Select(point => point.BeatLength).ToList());
+
+        var (bpmBefore, svBefore) = EffectiveTiming(points, 2500);
+        Assert.Equal(120, bpmBefore);
+        Assert.Equal(2, svBefore);
+
+        var (bpmAfter, svAfter) = EffectiveTiming(points, 5500);
+        Assert.Equal(60, bpmAfter);
+        Assert.Equal(4, svAfter);
+    }
+
+    [Fact]
+    public void NoScrollVelocity_NormalizedMap_EmitsOnlySourceTimingPoints()
+    {
+        var qua = CreateQua();
+        qua.BPMDoesNotAffectScrollVelocity = true;
+        qua.InitialScrollVelocity = 1;
+        AddTimingPoint(qua, 1000, 120);
+        AddScrollVelocity(qua, 2000, 2);
+        AddTimingPoint(qua, 5000, 60);
+        AddHitObject(qua, 1000, 9000);
+
+        var points = Build(qua, ScrollVelocityMode.NoScrollVelocity);
+
+        Assert.Equal(new double[] { 500, 1000 }, points.Select(point => point.BeatLength).ToList());
+        Assert.All(points, point => Assert.Equal(1, point.Uninherited));
     }
 }

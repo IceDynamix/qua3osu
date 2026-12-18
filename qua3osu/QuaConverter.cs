@@ -7,7 +7,7 @@ public static class QuaConverter
 {
     public static OsuBeatmap Convert(Qua qua, ConvertOptions options)
     {
-        var map = new OsuBeatmap(qua)
+        var map = new OsuBeatmap(qua, options.ScrollVelocity)
         {
             GeneralSection =
             {
