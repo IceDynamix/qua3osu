@@ -41,3 +41,10 @@ jobs:
 
       - name: Publish
         run: dotnet publish qua3osu/qua3osu.csproj -r linux-x64
+
+      - name: Smoke-test published binary
+        run: |
+          ./qua3osu/bin/Release/net10.0/linux-x64/publish/qua3osu \
+            Quaver.API/Quaver.API.Tests/Quaver/Resources/sample.qua \
+            --output /tmp/qua3osu-smoke --verbosity 0
+          test -f /tmp/qua3osu-smoke/sample.osu
