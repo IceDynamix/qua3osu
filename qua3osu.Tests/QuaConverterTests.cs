@@ -84,8 +84,44 @@ public class QuaConverterTests
 
         var map = QuaConverter.Convert(qua, TestHelpers.CreateOptions());
 
+        // The 0 BPM source point keeps its extreme beat length, then a
+        // compensated timing change (1e-6 BPM) is emitted at the 0 SV,
+        // which is clamped to the minimum 0.01x inherited multiplier.
+        Assert.Equal(3, map.TimingPointsSection.TimingPoints.Count);
         Assert.Equal(10e10, map.TimingPointsSection.TimingPoints[0].BeatLength);
-        Assert.Equal(-10e10, map.TimingPointsSection.TimingPoints[1].BeatLength);
+        Assert.Equal(6e10, map.TimingPointsSection.TimingPoints[1].BeatLength, 0);
+        Assert.Equal(-10000, map.TimingPointsSection.TimingPoints[2].BeatLength, 0);
+    }
+
+    [Fact]
+    public void Convert_CompensatesExtremeSliderVelocityAndShiftsSyntheticPoints()
+    {
+        var qua = TestHelpers.CreateQua();
+        qua.SliderVelocities[0].Multiplier = 20;
+        var options = TestHelpers.CreateOptions() with { Volume = 42 };
+
+        var map = QuaConverter.Convert(qua, options);
+
+        Assert.Equal(3, map.TimingPointsSection.TimingPoints.Count);
+
+        var source = map.TimingPointsSection.TimingPoints[0];
+        Assert.Equal(77, source.Time);
+        Assert.Equal(500, source.BeatLength);
+        Assert.Equal(1, source.Uninherited);
+
+        var compensation = map.TimingPointsSection.TimingPoints[1];
+        Assert.Equal(477, compensation.Time);
+        Assert.Equal(250, compensation.BeatLength);
+        Assert.Equal(1, compensation.Uninherited);
+        Assert.Equal(1000, compensation.Meter);
+        Assert.Equal(TimingPoint.OmitFirstBarline, compensation.BitFlag);
+
+        var sv = map.TimingPointsSection.TimingPoints[2];
+        Assert.Equal(477, sv.Time);
+        Assert.Equal(-10, sv.BeatLength);
+        Assert.Equal(0, sv.Uninherited);
+
+        Assert.All(map.TimingPointsSection.TimingPoints, tp => Assert.Equal(42, tp.Volume));
     }
 
     [Theory]
