@@ -189,6 +189,71 @@ public class ConvertActionTests
     }
 
     [Fact]
+    public void ConvertsQuaWithNoScrollVelocityMode()
+    {
+        var directory = TestHelpers.CreateTempDirectory();
+        try
+        {
+            var quaPath = Path.Combine(directory, "map.qua");
+            TestHelpers.CreateQua().Save(quaPath);
+
+            var exitCode = Run(quaPath, "--scroll-velocity", "nsv", "-v", "0");
+
+            Assert.Equal(0, exitCode);
+            var osu = File.ReadAllText(Path.Combine(directory, "map.osu"));
+            Assert.Contains("77,500,4,0,0,20,1,0", osu);
+            Assert.DoesNotContain(",-50,", osu);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ConvertsQuaWithSvScrollVelocityMode()
+    {
+        var directory = TestHelpers.CreateTempDirectory();
+        try
+        {
+            var qua = TestHelpers.CreateQua();
+            qua.SliderVelocities[0].Multiplier = 20;
+            var quaPath = Path.Combine(directory, "map.qua");
+            qua.Save(quaPath);
+
+            var exitCode = Run(quaPath, "--scroll-velocity", "sv", "-v", "0");
+
+            Assert.Equal(0, exitCode);
+            var osu = File.ReadAllText(Path.Combine(directory, "map.osu"));
+            Assert.Contains("477,-5,0,0,0,20,0,0", osu);
+            Assert.DoesNotContain("477,250,", osu);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ReturnsFailureOnInvalidScrollVelocityMode()
+    {
+        var directory = TestHelpers.CreateTempDirectory();
+        try
+        {
+            var quaPath = Path.Combine(directory, "map.qua");
+            TestHelpers.CreateQua().Save(quaPath);
+
+            var exitCode = Run(quaPath, "--scroll-velocity", "invalid", "-v", "0");
+
+            Assert.Equal(1, exitCode);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void ConvertsValidFilesAndReturnsFailureForInvalidFile()
     {
         var directory = TestHelpers.CreateTempDirectory();

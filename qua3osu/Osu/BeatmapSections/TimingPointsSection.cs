@@ -5,14 +5,23 @@ namespace qua3osu.Osu.BeatmapSections
 {
     public class TimingPointsSection : BeatmapSection
     {
-        private const float MinOsuSliderVelocity = 0.01f;
-        private const float MaxOsuSliderVelocity = 10f;
+        private const float MinOsuScrollVelocity = 0.01f;
+        private const float MaxOsuScrollVelocity = 10f;
         private const double FloatTolerance = 0.000001;
 
         public List<TimingPoint> TimingPoints;
 
-        public TimingPointsSection(Qua qua)
+        public TimingPointsSection(Qua qua, ScrollVelocityMode scrollVelocityMode = ScrollVelocityMode.Compensated)
         {
+            if (scrollVelocityMode == ScrollVelocityMode.NoScrollVelocity)
+            {
+                TimingPoints = qua.TimingPoints
+                    .OrderBy(timingPoint => timingPoint.StartTime)
+                    .Select(timingPoint => new TimingPoint(timingPoint))
+                    .ToList();
+                return;
+            }
+
             if (qua.BPMDoesNotAffectScrollVelocity)
             {
                 qua.SortTimingPoints();
@@ -20,7 +29,9 @@ namespace qua3osu.Osu.BeatmapSections
                 qua.DenormalizeSVs();
             }
 
-            TimingPoints = BuildTimingPoints(qua);
+            TimingPoints = scrollVelocityMode == ScrollVelocityMode.Clamped
+                ? BuildClampedTimingPoints(qua)
+                : BuildTimingPoints(qua);
         }
 
         protected override string SectionTitle => "TimingPoints";
@@ -33,14 +44,22 @@ namespace qua3osu.Osu.BeatmapSections
             return lines.ToString();
         }
 
+        // Pass scroll velocities through unchanged; osu! clamps the inherited multiplier to 0.01-10x.
+        private static List<TimingPoint> BuildClampedTimingPoints(Qua qua) =>
+            qua.TimingPoints
+                .Select(timingPoint => new TimingPoint(timingPoint))
+                .Concat(qua.SliderVelocities.Select(sv => new TimingPoint(sv)))
+                .OrderBy(point => point.Time)
+                .ToList();
+
         private static List<TimingPoint> BuildTimingPoints(Qua qua)
         {
             const int largeMeter = 1000;
             var timingPoints = qua.TimingPoints.OrderBy(x => x.StartTime).ToList();
-            var sliderVelocities = qua.SliderVelocities.OrderBy(x => x.StartTime).ToList();
+            var scrollVelocities = qua.SliderVelocities.OrderBy(x => x.StartTime).ToList();
 
             if (timingPoints.Count == 0)
-                return sliderVelocities.Select(sv => new TimingPoint(sv)).ToList();
+                return scrollVelocities.Select(sv => new TimingPoint(sv)).ToList();
 
             var barlineResyncEndTime = qua.HitObjects.Count > 0
                 ? qua.HitObjects.Max(x => Math.Max(x.StartTime, x.EndTime))
@@ -48,31 +67,31 @@ namespace qua3osu.Osu.BeatmapSections
 
             var output = new List<TimingPoint>();
             var timingPointIndex = 0;
-            var sliderVelocityIndex = 0;
+            var scrollVelocityIndex = 0;
 
             // Track the source map state separately from the BPM currently written to osu!.
             var currentBpm = timingPoints[0].Bpm;
             var currentOutputBpm = (double) currentBpm;
             var currentTimingPointStart = timingPoints[0].StartTime;
             var currentMeter = (int) timingPoints[0].Signature;
-            var currentSliderVelocity = 1f;
-            var hasSliderVelocity = false;
+            var currentScrollVelocity = 1f;
+            var hasScrollVelocity = false;
             var hasOutputTimingPoint = false;
             double? nextBarlineResyncTime = null;
 
             // Merge BPM, SV, and synthetic barline resync changes into one chronological event stream.
             while (timingPointIndex < timingPoints.Count ||
-                   sliderVelocityIndex < sliderVelocities.Count ||
+                   scrollVelocityIndex < scrollVelocities.Count ||
                    nextBarlineResyncTime != null)
             {
                 var nextTimingPointTime = timingPointIndex < timingPoints.Count
                     ? timingPoints[timingPointIndex].StartTime
                     : double.PositiveInfinity;
-                var nextSliderVelocityTime = sliderVelocityIndex < sliderVelocities.Count
-                    ? sliderVelocities[sliderVelocityIndex].StartTime
+                var nextScrollVelocityTime = scrollVelocityIndex < scrollVelocities.Count
+                    ? scrollVelocities[scrollVelocityIndex].StartTime
                     : double.PositiveInfinity;
                 var nextResyncTime = nextBarlineResyncTime ?? double.PositiveInfinity;
-                var time = Math.Min(Math.Min(nextTimingPointTime, nextSliderVelocityTime), nextResyncTime);
+                var time = Math.Min(Math.Min(nextTimingPointTime, nextScrollVelocityTime), nextResyncTime);
                 var sourceTimingPointChanged = false;
                 var barlineResyncDue = nextBarlineResyncTime != null &&
                                        NearlyEqual(time, nextBarlineResyncTime.Value);
@@ -93,30 +112,30 @@ namespace qua3osu.Osu.BeatmapSections
                 if (sourceTimingPointChanged)
                     nextBarlineResyncTime = null;
 
-                var sliderVelocityChanged = false;
-                while (sliderVelocityIndex < sliderVelocities.Count && sliderVelocities[sliderVelocityIndex].StartTime == time)
+                var scrollVelocityChanged = false;
+                while (scrollVelocityIndex < scrollVelocities.Count && scrollVelocities[scrollVelocityIndex].StartTime == time)
                 {
-                    var sliderVelocity = sliderVelocities[sliderVelocityIndex++];
-                    currentSliderVelocity = sliderVelocity.Multiplier;
-                    hasSliderVelocity = true;
-                    sliderVelocityChanged = true;
+                    var scrollVelocity = scrollVelocities[scrollVelocityIndex++];
+                    currentScrollVelocity = scrollVelocity.Multiplier;
+                    hasScrollVelocity = true;
+                    scrollVelocityChanged = true;
                 }
 
                 // quaver renders objects using a denormalized version, so it follows
                 // osu behavior where a regular red line resets the sv back to 1.0x
                 // (unnormalized) unless there's an sv on the same timestamp (which
                 // denormalization adds automatically)
-                if (sourceTimingPointChanged && !sliderVelocityChanged)
+                if (sourceTimingPointChanged && !scrollVelocityChanged)
                 {
-                    hasSliderVelocity = false;
-                    currentSliderVelocity = 1f;
+                    hasScrollVelocity = false;
+                    currentScrollVelocity = 1f;
                 }
 
-                if (!hasSliderVelocity)
+                if (!hasScrollVelocity)
                     continue;
 
                 // Keep BPM * SV unchanged while constraining osu!'s inherited multiplier.
-                var (targetBpm, targetSliderVelocity) = GetOutputTiming(currentBpm, currentSliderVelocity);
+                var (targetBpm, targetScrollVelocity) = GetOutputTiming(currentBpm, currentScrollVelocity);
 
                 if (!hasOutputTimingPoint || !NearlyEqual(currentOutputBpm, targetBpm))
                 {
@@ -161,25 +180,25 @@ namespace qua3osu.Osu.BeatmapSections
                         : null;
                 }
 
-                output.Add(TimingPoint.SliderVelocity((float) time, targetSliderVelocity));
+                output.Add(TimingPoint.ScrollVelocity((float)time, targetScrollVelocity));
             }
 
             return output;
         }
 
-        private static (double Bpm, double SliderVelocity) GetOutputTiming(float bpm, float sliderVelocity)
+        private static (double Bpm, double ScrollVelocity) GetOutputTiming(float bpm, float scrollVelocity)
         {
-            if (bpm <= 0 || sliderVelocity <= 0)
-                return (1e-6, MinOsuSliderVelocity);
+            if (bpm <= 0 || scrollVelocity <= 0)
+                return (1e-6, MinOsuScrollVelocity);
 
             // Compensate for clamping by moving the remaining scale into the BPM.
-            if (sliderVelocity < MinOsuSliderVelocity)
-                return (bpm * sliderVelocity / MinOsuSliderVelocity, MinOsuSliderVelocity);
+            if (scrollVelocity < MinOsuScrollVelocity)
+                return (bpm * scrollVelocity / MinOsuScrollVelocity, MinOsuScrollVelocity);
 
-            if (sliderVelocity > MaxOsuSliderVelocity)
-                return (bpm * sliderVelocity / MaxOsuSliderVelocity, MaxOsuSliderVelocity);
+            if (scrollVelocity > MaxOsuScrollVelocity)
+                return (bpm * scrollVelocity / MaxOsuScrollVelocity, MaxOsuScrollVelocity);
 
-            return (bpm, sliderVelocity);
+            return (bpm, scrollVelocity);
         }
 
         private static bool IsMeasureStart(double time, double timingPointStart, double bpm, int meter)

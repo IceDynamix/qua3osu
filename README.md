@@ -30,8 +30,8 @@ Options:
   --volume <volume>               Hitsound volume for the entire map between 0 and 100 [default: 20]
   -c, --creator <creator>         Changes the creator username for all maps
   --sampleset <drum|normal|soft>  Hitsound sample set [default: soft]
-  --audio-offset <audio-offset>   Quaver times by waveform while osu! times by ear, so there's a difference of about
-                                  23ms. You can specify your own offset if needed. [default: -23]
+  --scroll-velocity <bpm|nsv|sv>  How scroll velocities are converted: nsv (ignore scroll velocities and output normalized), sv (pass scroll velocities through and let osu! clamp them to 0.01-10x), bpm (add BPM points so BPM * SV is preserved when SV is outside 0.01-10x) [default: bpm]
+  --audio-offset <audio-offset>   Quaver times by waveform while osu! times by ear, so there's a difference of about 23ms. You can specify your own offset if needed. [default: -23]
   -v, --verbosity <verbosity>     Output verbosity level in range [0, 3] (0 is quiet) [default: 1]
   -?, -h, --help                  Show help and usage information
   --version                       Show version information

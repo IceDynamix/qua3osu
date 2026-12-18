@@ -44,6 +44,15 @@ public class ConvertCommand : RootCommand
         Description = "Hitsound sample set"
     };
 
+    public readonly Option<string> ScrollVelocity = new("--scroll-velocity")
+    {
+        DefaultValueFactory = _ => "bpm",
+        Description =
+            "How scroll velocities are converted: nsv (ignore scroll velocities and output normalized), sv " +
+            "(pass scroll velocities through and let osu! clamp them to 0.01-10x), bpm " +
+            "(add BPM points so BPM * SV is preserved when SV is outside 0.01-10x)"
+    };
+
     public readonly Option<int> Offset = new("--audio-offset")
     {
         DefaultValueFactory = _ => -23,
@@ -90,6 +99,9 @@ public class ConvertCommand : RootCommand
 
         SampleSet.AcceptOnlyFromAmong("soft", "normal", "drum");
         Options.Add(SampleSet);
+
+        ScrollVelocity.AcceptOnlyFromAmong("nsv", "sv", "bpm");
+        Options.Add(ScrollVelocity);
 
         Options.Add(Offset);
 

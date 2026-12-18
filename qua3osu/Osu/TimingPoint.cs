@@ -32,7 +32,7 @@ namespace qua3osu.Osu
 
         public TimingPoint(SliderVelocityInfo scrollVelocity)
         {
-            SetSliderVelocity(scrollVelocity.StartTime, scrollVelocity.Multiplier);
+            SetScrollVelocity(scrollVelocity.StartTime, scrollVelocity.Multiplier);
         }
 
         public static TimingPoint TimingChange(float time, double bpm, int meter, bool omitFirstBarline)
@@ -47,14 +47,14 @@ namespace qua3osu.Osu
             return timingPoint;
         }
 
-        public static TimingPoint SliderVelocity(float time, double multiplier)
+        public static TimingPoint ScrollVelocity(float time, double multiplier)
         {
             var timingPoint = new TimingPoint();
-            timingPoint.SetSliderVelocity(time, multiplier);
+            timingPoint.SetScrollVelocity(time, multiplier);
             return timingPoint;
         }
 
-        private void SetSliderVelocity(float time, double multiplier)
+        private void SetScrollVelocity(float time, double multiplier)
         {
             Time = time;
             Uninherited = 0;

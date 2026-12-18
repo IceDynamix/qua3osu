@@ -16,7 +16,8 @@ public class QuaConverterTests
             Volume: 42,
             Creator: "New Creator",
             SampleSet: "drum",
-            AudioOffset: -23);
+            AudioOffset: -23,
+            ScrollVelocity: ScrollVelocityMode.Compensated);
 
         var map = QuaConverter.Convert(qua, options);
 
@@ -94,7 +95,7 @@ public class QuaConverterTests
     }
 
     [Fact]
-    public void Convert_CompensatesExtremeSliderVelocityAndShiftsSyntheticPoints()
+    public void Convert_CompensatesExtremeScrollVelocityAndShiftsSyntheticPoints()
     {
         var qua = TestHelpers.CreateQua();
         qua.SliderVelocities[0].Multiplier = 20;
@@ -122,6 +123,21 @@ public class QuaConverterTests
         Assert.Equal(0, sv.Uninherited);
 
         Assert.All(map.TimingPointsSection.TimingPoints, tp => Assert.Equal(42, tp.Volume));
+    }
+
+    [Theory]
+    [InlineData(ScrollVelocityMode.NoScrollVelocity, 1)]
+    [InlineData(ScrollVelocityMode.Clamped, 2)]
+    [InlineData(ScrollVelocityMode.Compensated, 3)]
+    public void Convert_ScrollVelocityModeControlsTimingPoints(ScrollVelocityMode mode, int expectedCount)
+    {
+        var qua = TestHelpers.CreateQua();
+        qua.SliderVelocities[0].Multiplier = 20;
+        var options = TestHelpers.CreateOptions() with { ScrollVelocity = mode };
+
+        var map = QuaConverter.Convert(qua, options);
+
+        Assert.Equal(expectedCount, map.TimingPointsSection.TimingPoints.Count);
     }
 
     [Theory]
