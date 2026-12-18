@@ -93,11 +93,23 @@ namespace qua3osu.Osu.BeatmapSections
                 if (sourceTimingPointChanged)
                     nextBarlineResyncTime = null;
 
+                var sliderVelocityChanged = false;
                 while (sliderVelocityIndex < sliderVelocities.Count && sliderVelocities[sliderVelocityIndex].StartTime == time)
                 {
                     var sliderVelocity = sliderVelocities[sliderVelocityIndex++];
                     currentSliderVelocity = sliderVelocity.Multiplier;
                     hasSliderVelocity = true;
+                    sliderVelocityChanged = true;
+                }
+
+                // quaver renders objects using a denormalized version, so it follows
+                // osu behavior where a regular red line resets the sv back to 1.0x
+                // (unnormalized) unless there's an sv on the same timestamp (which
+                // denormalization adds automatically)
+                if (sourceTimingPointChanged && !sliderVelocityChanged)
+                {
+                    hasSliderVelocity = false;
+                    currentSliderVelocity = 1f;
                 }
 
                 if (!hasSliderVelocity)
@@ -113,6 +125,10 @@ namespace qua3osu.Osu.BeatmapSections
                     var meter = isMeasureStart && !requiresBpmCompensation
                         ? currentMeter
                         : largeMeter;
+
+                    // osu! keeps only the first timing point at a timestamp, so a compensation
+                    // point must replace any source timing point just emitted at this time
+                    output.RemoveAll(point => point.Time == (float) time && point.Uninherited == 1);
 
                     // Suppress shifted barlines; a point on a measure start still displays its first barline.
                     output.Add(TimingPoint.TimingChange((float) time, targetBpm, meter, !isMeasureStart));

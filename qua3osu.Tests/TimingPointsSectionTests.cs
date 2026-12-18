@@ -42,8 +42,10 @@ public class TimingPointsSectionTests
     private static TimingPoint PointAt(List<TimingPoint> points, float time, bool uninherited) =>
         Assert.Single(points, point => point.Time == time && (point.Uninherited == 1) == uninherited);
 
-    // Effective scroll speed at a time is set by the latest uninherited
-    // beat length (BPM) and the latest inherited multiplier (SV).
+    // Effective scroll speed at a time, following osu!'s LegacyBeatmapDecoder:
+    // every uninherited line also yields an effect point with speed 1x (so SV
+    // resets at timing points), unless an inherited line at the same time
+    // overrides it. Multiplier is proportional to BPM * SV.
     private static (double Bpm, double SliderVelocity) EffectiveTiming(List<TimingPoint> points, float time)
     {
         var bpm = 0d;
@@ -51,9 +53,14 @@ public class TimingPointsSectionTests
         foreach (var point in points.Where(p => p.Time <= time))
         {
             if (point.Uninherited == 1)
+            {
                 bpm = 60000 / point.BeatLength;
+                sliderVelocity = 1;
+            }
             else
+            {
                 sliderVelocity = -100 / point.BeatLength;
+            }
         }
 
         return (bpm, sliderVelocity);
@@ -228,8 +235,11 @@ public class TimingPointsSectionTests
     }
 
     [Fact]
-    public void BpmChangeWhileCompensated_ReappliesCompensationToNewBpm()
+    public void BpmChange_DenormalizedSliderVelocityResetsAtTimingPoint()
     {
+        // In denormalized (BPM-affects-SV) maps, timing points reset the SV
+        // multiplier; see Qua.NormalizeSVs in Quaver.API. The 20x SV from the
+        // 120 BPM section therefore does not carry into the 60 BPM section.
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120);
         AddSliderVelocity(qua, 2000, 20);
@@ -238,26 +248,90 @@ public class TimingPointsSectionTests
 
         var points = Build(qua);
 
-        var at4000 = Uninherited(points).Where(point => point.Time == 4000).ToList();
-        Assert.Equal(2, at4000.Count);
-        Assert.Equal(1000, at4000[0].BeatLength);
-        Assert.Equal(4, at4000[0].Meter);
-        Assert.Equal(500, at4000[1].BeatLength);
-        Assert.Equal(1000, at4000[1].Meter);
-        Assert.Equal(0, at4000[1].BitFlag);
-
-        // 60 BPM * 20x is preserved as 120 BPM * 10x.
-        var (bpm, sliderVelocity) = EffectiveTiming(points, 4500);
-        Assert.Equal(120, bpm);
-        Assert.Equal(10, sliderVelocity);
-        Assert.Equal(1200, bpm * sliderVelocity);
-
-        // Resyncs now follow the new 60 BPM measures (4000ms long).
-        Assert.Equal(
-            new float[] { 1000, 2000, 3000, 4000, 4000, 8000, 12000 },
+        Assert.Equal(new float[] { 1000, 2000, 3000, 4000 },
             Uninherited(points).Select(point => point.Time).ToList());
+
+        var source = PointAt(points, 4000, uninherited: true);
+        Assert.Equal(1000, source.BeatLength);
+        Assert.Equal(4, source.Meter);
+
+        var (bpmBefore, svBefore) = EffectiveTiming(points, 2500);
+        Assert.Equal(240, bpmBefore);
+        Assert.Equal(10, svBefore);
+
+        var (bpmAfter, svAfter) = EffectiveTiming(points, 4500);
+        Assert.Equal(60, bpmAfter);
+        Assert.Equal(1, svAfter);
     }
 
+    [Fact]
+    public void NormalizedSliderVelocity_PersistsAcrossBpmChange()
+    {
+        // BPMDoesNotAffectScrollVelocity maps have absolute SVs: DenormalizeSVs
+        // re-asserts the SV at the timing point (here as 4x under 60 BPM), so
+        // the effective scroll speed is unchanged across the BPM change.
+        var qua = CreateQua();
+        qua.BPMDoesNotAffectScrollVelocity = true;
+        qua.InitialScrollVelocity = 1;
+        AddTimingPoint(qua, 1000, 120);
+        AddSliderVelocity(qua, 2000, 2);
+        AddTimingPoint(qua, 5000, 60);
+        AddHitObject(qua, 1000, 9000);
+
+        var points = Build(qua);
+
+        var source = PointAt(points, 5000, uninherited: true);
+        Assert.Equal(1000, source.BeatLength);
+        Assert.Equal(4, source.Meter);
+        Assert.Equal(-25, PointAt(points, 5000, uninherited: false).BeatLength);
+
+        var (bpmBefore, svBefore) = EffectiveTiming(points, 2500);
+        Assert.Equal(120, bpmBefore);
+        Assert.Equal(2, svBefore);
+
+        var (bpmAfter, svAfter) = EffectiveTiming(points, 5500);
+        Assert.Equal(60, bpmAfter);
+        Assert.Equal(4, svAfter);
+        Assert.Equal(bpmBefore * svBefore, bpmAfter * svAfter);
+    }
+
+    [Fact]
+    public void NormalizedExtremeSliderVelocity_CompensationReappliedAtBpmChange()
+    {
+        // The normalized 20x SV is re-asserted at the 60 BPM timing point as
+        // 40x, so compensation is re-applied against the new BPM.
+        var qua = CreateQua();
+        qua.BPMDoesNotAffectScrollVelocity = true;
+        qua.InitialScrollVelocity = 1;
+        AddTimingPoint(qua, 1000, 120);
+        AddSliderVelocity(qua, 2000, 20);
+        AddTimingPoint(qua, 5000, 60);
+        AddHitObject(qua, 1000, 9000);
+
+        var points = Build(qua);
+
+        Assert.Equal(new float[] { 1000, 2000, 3000, 5000, 9000 },
+            Uninherited(points).Select(point => point.Time).ToList());
+
+        // The compensation point replaces the source timing point at 5000:
+        // osu! keeps only the first timing point at a timestamp.
+        var compensation = PointAt(points, 5000, uninherited: true);
+        Assert.Equal(250, compensation.BeatLength);
+        Assert.Equal(1000, compensation.Meter);
+        Assert.Equal(0, compensation.BitFlag);
+
+        var (bpmBefore, svBefore) = EffectiveTiming(points, 2500);
+        Assert.Equal(240, bpmBefore);
+        Assert.Equal(10, svBefore);
+
+        var (bpmAfter, svAfter) = EffectiveTiming(points, 5500);
+        Assert.Equal(240, bpmAfter);
+        Assert.Equal(10, svAfter);
+    }
+
+    // Quaver supports zero (freeze) and negative (reverse) SV, but osu!
+    // cannot represent either: its scroll speed is clamped to positive
+    // 0.01-10x. Non-positive SVs are mapped to a near-zero BPM freeze.
     [Theory]
     [InlineData(0f)]
     [InlineData(-5f)]
@@ -364,11 +438,19 @@ public class TimingPointsSectionTests
         var (bpm, sliderVelocity) = EffectiveTiming(points, 750);
         Assert.Equal(240, bpm);
         Assert.Equal(10, sliderVelocity);
+
+        // The SV started before the timing point, so it resets there.
+        var (bpmAfter, svAfter) = EffectiveTiming(points, 1500);
+        Assert.Equal(120, bpmAfter);
+        Assert.Equal(1, svAfter);
     }
 
     [Fact]
-    public void TimingPointAndSliderVelocityAtSameTime_CompensationTakesEffect()
+    public void TimingPointAndSliderVelocityAtSameTime_CompensationReplacesSourceTimingPoint()
     {
+        // An SV exactly on a timing point applies under the new BPM. Its
+        // compensation point replaces the source timing point, because
+        // osu! keeps only the first timing point at a timestamp.
         var qua = CreateQua();
         AddTimingPoint(qua, 1000, 120);
         AddSliderVelocity(qua, 1000, 20);
@@ -376,10 +458,10 @@ public class TimingPointsSectionTests
 
         var points = Build(qua);
 
-        var at1000 = Uninherited(points).Where(point => point.Time == 1000).ToList();
-        Assert.Equal(2, at1000.Count);
-        Assert.Equal(500, at1000[0].BeatLength);
-        Assert.Equal(250, at1000[1].BeatLength);
+        var compensation = PointAt(points, 1000, uninherited: true);
+        Assert.Equal(250, compensation.BeatLength);
+        Assert.Equal(1000, compensation.Meter);
+        Assert.Equal(0, compensation.BitFlag);
 
         var (bpm, sliderVelocity) = EffectiveTiming(points, 1000);
         Assert.Equal(240, bpm);
