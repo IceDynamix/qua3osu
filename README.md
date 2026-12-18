@@ -48,11 +48,12 @@ With OD 8 and the creator name changed to IceDynamix: `<path>/qua3osu.exe my-map
 git clone https://github.com/IceDynamix/qua3osu --recurse-submodules
 cd qua3osu
 dotnet run --project qua3osu -- <args>
+dotnet test
 ```
 
-Makes releases. Output will be in `./bin/Release/<runtime>/<platform>/publish`
+Makes releases. Output will be in `qua3osu/bin/Release/net10.0/<runtime>/publish`
 
 ```
-dotnet publish -r win-x64
-dotnet publish -r linux-x64
+dotnet publish qua3osu/qua3osu.csproj -r win-x64
+dotnet publish qua3osu/qua3osu.csproj -r linux-x64
 ```
