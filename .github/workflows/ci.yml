@@ -3,7 +3,9 @@ name: CI
 on:
   push:
     branches: [master]
+    tags: ["v*"]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -28,7 +30,17 @@ jobs:
         run: dotnet test --no-build --verbosity normal
 
   publish:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            os: ubuntu-latest
+            executable: qua3osu
+          - rid: win-x64
+            os: windows-latest
+            executable: qua3osu.exe
 
     steps:
       - uses: actions/checkout@v4
@@ -40,11 +52,20 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Publish
-        run: dotnet publish qua3osu/qua3osu.csproj -r linux-x64
+        run: dotnet publish qua3osu/qua3osu.csproj -c Release -r ${{ matrix.rid }}
 
       - name: Smoke-test published binary
+        shell: bash
         run: |
-          ./qua3osu/bin/Release/net10.0/linux-x64/publish/qua3osu \
+          rm -rf smoke-output
+          ./qua3osu/bin/Release/net10.0/${{ matrix.rid }}/publish/${{ matrix.executable }} \
             Quaver.API/Quaver.API.Tests/Quaver/Resources/sample.qua \
-            --output /tmp/qua3osu-smoke --verbosity 0
-          test -f /tmp/qua3osu-smoke/sample.osu
+            --output smoke-output --verbosity 0
+          test -f smoke-output/sample.osu
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qua3osu-${{ matrix.rid }}
+          path: qua3osu/bin/Release/net10.0/${{ matrix.rid }}/publish/
+          if-no-files-found: error
