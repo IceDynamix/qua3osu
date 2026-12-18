@@ -3,4 +3,4 @@
 ConvertCommand command = new();
 ConvertAction action = new(command);
 command.SetAction(action.Convert);
-command.Parse(args).Invoke();
+return command.Parse(args).Invoke();

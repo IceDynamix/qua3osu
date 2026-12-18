@@ -1,36 +1,44 @@
 ﻿using System.CommandLine;
 using System.IO.Compression;
-using qua3osu.Osu;
 using Quaver.API.Maps;
 
 namespace qua3osu;
 
 public class ConvertAction
 {
-    private readonly ConvertCommand _command;
-    private ParseResult? _result;
+    private static readonly HashSet<string> KeptAssetExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".mp3",
+        ".ogg",
+        ".wav",
+    };
 
-    private string[] Input => _result.GetValue(_command.Input);
-    private string? Output => _result.GetValue(_command.Output);
-    private double Od => _result.GetValue(_command.Od);
-    private double Hp => _result.GetValue(_command.Hp);
-    private int Volume => _result.GetValue(_command.Volume);
-    private string? Creator => _result.GetValue(_command.Creator);
-    private string SampleSet => _result.GetValue(_command.SampleSet);
-    private int Offset => _result.GetValue(_command.Offset);
-    private int Verbosity => _result.GetValue(_command.Verbosity);
+    private readonly ConvertCommand _command;
+    private int _verbosity = 1;
 
     public ConvertAction(ConvertCommand command)
     {
         _command = command;
     }
 
-    public void Convert(ParseResult res)
+    public int Convert(ParseResult result)
     {
-        _result = res;
+        _verbosity = result.GetValue(_command.Verbosity);
+
+        var options = new ConvertOptions(
+            result.GetValue(_command.Od),
+            result.GetValue(_command.Hp),
+            result.GetValue(_command.Volume),
+            result.GetValue(_command.Creator),
+            result.GetValue(_command.SampleSet) ?? "soft",
+            result.GetValue(_command.Offset));
+        var output = result.GetValue(_command.Output);
 
         var listOfFiles = new List<string>();
-        foreach (var inputPath in Input)
+        foreach (var inputPath in result.GetValue(_command.Input) ?? [])
         {
             if (Directory.Exists(inputPath))
             {
@@ -42,166 +50,141 @@ public class ConvertAction
             }
         }
 
-        if (listOfFiles.Count == 0)
-            Print("No files found");
-        else
-            Print($"Found {listOfFiles.Count} maps or mapsets to convert", 2);
+        listOfFiles = listOfFiles
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToList();
 
+        if (listOfFiles.Count == 0)
+        {
+            Console.Error.WriteLine("No files found");
+            return 1;
+        }
+
+        Print($"Found {listOfFiles.Count} maps or mapsets to convert", 2);
+
+        var failed = false;
         foreach (var path in listOfFiles)
         {
             Print($"Converting {path}", 2);
             try
             {
-                if (Path.GetExtension(path) == ".qp")
+                if (Path.GetExtension(path).Equals(".qp", StringComparison.OrdinalIgnoreCase))
                 {
-                    ConvertMapset(path);
-                    Console.WriteLine($"Finished converting mapset {path}", 2);
+                    ConvertMapset(path, output, options);
+                    Print($"Finished converting mapset {path}", 2);
                 }
                 else
                 {
-                    ConvertMapFile(path);
-                    Console.WriteLine($"Finished converting map {path}", 2);
+                    ConvertMapFile(path, output, options);
+                    Print($"Finished converting map {path}", 2);
                 }
             }
             catch (Exception e)
             {
-                Print($"Could not convert map or mapset {path}, {e.Message}");
+                failed = true;
+                Console.Error.WriteLine($"Could not convert map or mapset {path}: {e.Message}");
             }
         }
+
+        return failed ? 1 : 0;
     }
 
-    void ConvertMapset(string mapsetPath)
+    private void ConvertMapset(string mapsetPath, string? outputDirectory, ConvertOptions options)
     {
-        if (!File.Exists(mapsetPath) || Path.GetExtension(mapsetPath) != ".qp")
-        {
-            throw new ArgumentException("Invalid file");
-        }
+        var outputDir = GetOutputDirectory(mapsetPath, outputDirectory);
+        Directory.CreateDirectory(outputDir);
 
-        var outputDir = Output ?? Path.GetDirectoryName(mapsetPath);
         var folderName = Path.GetFileNameWithoutExtension(mapsetPath);
-        var extractDir = Path.Join(outputDir, folderName);
+        var oszPath = Path.Combine(outputDir, folderName + ".osz");
+        var extractDir = Directory.CreateTempSubdirectory("qua3osu-").FullName;
+        var tempOszPath = Path.Combine(outputDir, $".{folderName}-{Guid.NewGuid():N}.osz");
 
         try
         {
-            ZipFile.ExtractToDirectory(mapsetPath, extractDir, true);
-            foreach (var file in Directory.EnumerateFiles(extractDir))
+            ZipFile.ExtractToDirectory(mapsetPath, extractDir, overwriteFiles: true);
+
+            foreach (var file in Directory.GetFiles(extractDir))
             {
-                switch (Path.GetExtension(file))
+                var extension = Path.GetExtension(file);
+                switch (extension.ToLowerInvariant())
                 {
                     case ".qua":
-                        var osuPath = Path.Join(extractDir, Path.GetFileNameWithoutExtension(file) + ".osu");
+                        var osuPath = Path.ChangeExtension(file, ".osu");
 
                         var qua = Qua.Parse(file);
                         Print("Parsed qua", 3);
 
-                        var map = Qua2Osu(qua);
+                        var map = QuaConverter.Convert(qua, options);
                         Print("Converted qua to osu! map object", 3);
 
                         File.WriteAllText(osuPath, map.ToString());
                         Print($"Written to osuPath {osuPath}", 3);
-                        break;
-                    case ".png":
-                    case ".jpg":
-                    case ".mp3":
-                        Print($"Kept file {file} in directory", 3);
+                        File.Delete(file);
                         break;
                     default:
-                        Print($"Removed file {file}", 3);
-                        File.Delete(file);
+                        if (KeptAssetExtensions.Contains(extension))
+                        {
+                            Print($"Kept file {file} in directory", 3);
+                        }
+                        else
+                        {
+                            Print($"Removed file {file}", 3);
+                            File.Delete(file);
+                        }
+
                         break;
                 }
             }
 
-            var oszPath = extractDir + ".osz";
-            if (File.Exists(oszPath))
-            {
-                Print($"Removed existing .osz", 3);
-                File.Delete(oszPath);
-            }
-
-            ZipFile.CreateFromDirectory(extractDir, extractDir + ".osz");
-            Print($"Created new .osz", 3);
-        }
-        catch (Exception e)
-        {
-            throw new Exception(e.Message, e);
+            ZipFile.CreateFromDirectory(extractDir, tempOszPath);
+            File.Move(tempOszPath, oszPath, overwrite: true);
+            Print("Created new .osz", 3);
         }
         finally
         {
-            foreach (var file in Directory.EnumerateFiles(extractDir))
-                File.Delete(file);
-            Directory.Delete(extractDir);
-            Print($"Removed temporary conversion folder", 3);
+            if (File.Exists(tempOszPath))
+                File.Delete(tempOszPath);
+            if (Directory.Exists(extractDir))
+                Directory.Delete(extractDir, recursive: true);
         }
     }
 
-    void ConvertMapFile(string filePath)
+    private void ConvertMapFile(string filePath, string? outputDirectory, ConvertOptions options)
     {
-        if (!File.Exists(filePath) || Path.GetExtension(filePath) != ".qua")
-        {
-            throw new ArgumentException("Invalid file");
-        }
+        var outputDir = GetOutputDirectory(filePath, outputDirectory);
+        Directory.CreateDirectory(outputDir);
 
-        var outputDir = Output ?? Path.GetDirectoryName(filePath);
-        var osuPath = Path.Join(outputDir, Path.GetFileNameWithoutExtension(filePath) + ".osu");
+        var osuPath = Path.Combine(outputDir, Path.GetFileNameWithoutExtension(filePath) + ".osu");
 
         var qua = Qua.Parse(filePath);
         Print("Parsed qua", 3);
 
-        var map = Qua2Osu(qua);
+        var map = QuaConverter.Convert(qua, options);
         Print("Converted qua to osu! map object", 3);
 
         File.WriteAllText(osuPath, map.ToString());
         Print($"Written to path {osuPath}", 3);
     }
 
-    OsuBeatmap Qua2Osu(Qua qua)
+    private static string GetOutputDirectory(string inputPath, string? explicitOutput)
     {
-        var offset = Offset;
+        if (!string.IsNullOrWhiteSpace(explicitOutput))
+            return Path.GetFullPath(explicitOutput);
 
-        // apply modifications based on command arguments
-        var map = new OsuBeatmap(qua)
-        {
-            GeneralSection =
-            {
-                SampleSet = SampleSet switch
-                {
-                    "normal" => "Normal",
-                    "drum" => "Drum",
-                    _ => "Soft"
-                }
-            },
-            DifficultySection =
-            {
-                OverallDifficulty = Od,
-                HpDrainRate = Hp
-            },
-        };
-        map.MetadataSection.Creator = Creator ?? map.MetadataSection.Creator;
-
-        map.GeneralSection.PreviewTime += offset;
-        map.EditorSection.Bookmarks = map.EditorSection.Bookmarks.Select(t => t + offset).ToList();
-        map.HitObjectsSection.HitObjects.ForEach(h =>
-        {
-            h.Time += offset;
-            if (h.IsLongNote)
-                h.EndTime += offset;
-        });
-        var vol = Volume;
-        map.TimingPointsSection.TimingPoints.ForEach(tp =>
-        {
-            tp.Time += offset;
-            tp.Volume = vol;
-        });
-
-        return map;
+        return Path.GetDirectoryName(Path.GetFullPath(inputPath)) ?? Directory.GetCurrentDirectory();
     }
 
-    private bool CanConvertPath(string path) => Path.GetExtension(path) == ".qp" || Path.GetExtension(path) == ".qua";
+    private static bool CanConvertPath(string path)
+    {
+        var extension = Path.GetExtension(path);
+        return extension.Equals(".qp", StringComparison.OrdinalIgnoreCase) ||
+               extension.Equals(".qua", StringComparison.OrdinalIgnoreCase);
+    }
 
     private void Print(string message, int minVerbosity = 1)
     {
-        if (Verbosity >= minVerbosity)
+        if (_verbosity >= minVerbosity)
             Console.WriteLine(message);
     }
 }

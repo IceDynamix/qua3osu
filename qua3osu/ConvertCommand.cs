@@ -94,6 +94,11 @@ public class ConvertCommand : RootCommand
         Options.Add(Offset);
 
         Options.Add(Verbosity);
+        Validators.Add(r =>
+        {
+            if (r.GetValue(Verbosity) is < 0 or > 3)
+                r.AddError("Verbosity must be in [0, 3]");
+        });
 
         Description = "Convert Quaver .qp/.qua files to osu! .osz/.osu files";
     }
